@@ -4,16 +4,16 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Focus — video meetings</title>
-  <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+  <link rel="icon" href="logo.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <!-- ============ HOME / LOBBY ============ -->
   <section id="home" class="screen">
     <header class="home-top">
-      <div class="brand"><img src="/logo.svg" alt="" /><span>Focus</span></div>
+      <div class="brand"><img src="logo.svg" alt="" /><span>Focus</span></div>
     </header>
 
     <div class="home-grid">
@@ -66,7 +66,7 @@
   <!-- ============ MEETING ============ -->
   <section id="meeting" class="screen hidden">
     <header class="m-top">
-      <div class="brand small"><img src="/logo.svg" alt="" /><span>Focus</span></div>
+      <div class="brand small"><img src="logo.svg" alt="" /><span>Focus</span></div>
       <div class="m-info">
         <button id="infoBtn" class="pill" title="Meeting details">
           <svg viewBox="0 0 24 24"><path d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -156,19 +156,21 @@
   <!-- ============ ENDED ============ -->
   <section id="ended" class="screen hidden">
     <div class="ended-card">
-      <img src="/logo.svg" alt="" class="ended-logo" />
+      <img src="logo.svg" alt="" class="ended-logo" />
       <h2 id="endedTitle">You left the meeting</h2>
       <p id="endedMsg">Thanks for meeting with Focus.</p>
       <div class="ended-actions">
         <button id="rejoinBtn" class="btn primary">Rejoin</button>
-        <a href="/" class="btn ghost">Back to home</a>
+        <a href="./" class="btn ghost">Back to home</a>
       </div>
     </div>
   </section>
 
   <div id="toasts" class="toasts"></div>
 
-  <script src="/socket.io/socket.io.js"></script>
-  <script src="/app.js"></script>
+  <script src="supabase.js"></script>
+  <script src="config.js"></script>
+  <script src="realtime.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

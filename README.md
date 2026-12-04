@@ -18,40 +18,35 @@ Focus is a browser video-meeting app. Start a meeting, share the link, and talk 
 - If the host leaves, the next person automatically becomes host
 - Keyboard shortcuts: **Alt+A** mic, **Alt+V** camera, **Alt+S** share screen, **Alt+H** chat
 
+## Put it online for free (GitHub Pages, no card needed)
+
+Focus is a static website. People find each other through Supabase Realtime (set in `docs/config.js`), and video goes directly between browsers.
+
+1. On GitHub, open this repository, then **Settings → Pages**.
+2. Under **Build and deployment**, set **Source** to *Deploy from a branch*, **Branch** to `main`, folder `/docs`, and press **Save**.
+3. After 1–2 minutes the page shows your link, like `https://<your-username>.github.io/focus/`. Share meeting links from there.
+
 ## Run it on your computer
 
 1. Install **Node.js** (version 18 or newer) from https://nodejs.org
-2. Open a terminal in this `focus` folder and run:
-   ```
-   npm install
-   npm start
-   ```
-3. Open **http://localhost:3000** in Chrome, Edge, Firefox, or Safari.
-4. Type your name, press **New meeting**, and allow camera and microphone.
-5. To try it alone, copy the invite link (click the meeting ID at the top) and open it in a second browser tab.
-
-## Meet with other people
-
-Browsers only allow camera and microphone on `https://` sites (or `localhost`), so for other people to join you must put Focus online. Any Node.js host works. For example, on **Render** (free tier):
-
-1. Put this folder in a GitHub repository.
-2. On render.com, choose **New → Web Service**, pick the repository.
-3. Build command: `npm install`. Start command: `npm start`.
-4. Render gives you an `https://….onrender.com` address. Share meeting links from there.
-
-Quick alternative for testing: run `npx localtunnel --port 3000` (or ngrok / Cloudflare Tunnel) while Focus is running, and share the `https://` address it prints.
+2. In this folder run `npm install` and then `npm start`.
+3. Open **http://localhost:3000**.
 
 ## Good to know
 
 - Video goes directly between participants (peer-to-peer), which works best for small meetings (up to about 6–8 people with video on).
-- Some strict office or mobile networks block peer-to-peer connections. To fix that, add a TURN server (for example from Twilio, Metered, or your own coturn) to the `ICE` list at the top of `public/app.js`.
+- Some strict office or mobile networks block peer-to-peer connections. To fix that, add a TURN server (for example from Twilio, Metered, or your own coturn) to the `ICE` list at the top of `docs/app.js`.
 - Screen sharing works on desktop browsers. Phones can join, talk and chat, but most mobile browsers cannot share their screen.
-- Nothing is saved: meetings and chat disappear when everyone leaves.
+- Nothing is saved: meetings and chat disappear when everyone leaves. No database tables are used.
+- Host controls are enforced by each person's browser, which is fine for friends and family but not for meetings with strangers who might tamper with the page.
 
 ## Files
 
-- `server.js` — web server, meeting rooms, host controls, and connection setup (Socket.IO)
-- `public/index.html` — the page layout
-- `public/style.css` — the Focus look
-- `public/app.js` — video, audio, screen share, chat, and all the buttons
-- `public/logo.svg` — the Focus logo
+- `docs/index.html` — the page layout
+- `docs/style.css` — the Focus look
+- `docs/app.js` — video, audio, screen share, chat, and all the buttons
+- `docs/realtime.js` — meeting rooms, people list and host controls over Supabase Realtime
+- `docs/config.js` — Supabase project address and public key
+- `docs/supabase.js` — Supabase client library (v2.99.3)
+- `docs/logo.svg` — the Focus logo
+- `server.js` — optional local web server

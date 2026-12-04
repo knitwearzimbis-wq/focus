@@ -31,7 +31,7 @@
   };
 
   // ---------- state ----------
-  const socket = io({ autoConnect: false });
+  const socket = new FocusSocket();
   const me = { id: null, name: '', audio: true, video: true, hand: false, screen: false };
   let micTrack = null, camTrack = null, screenTrack = null;
   let roomId = null, hostId = null, locked = false, startedAt = 0;
@@ -98,8 +98,8 @@
 
   $('#newBtn').onclick = async () => {
     if (!readName()) return;
-    const { id } = await fetch('/api/new').then((r) => r.json());
-    join(id);
+    const n = String(Math.floor(100000000 + Math.random() * 900000000));
+    join(`${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}`);
   };
   $('#joinForm').onsubmit = (e) => {
     e.preventDefault();
@@ -110,7 +110,7 @@
   };
   $('#joinLinkBtn').onclick = () => { if (readName()) join(linkId); };
 
-  const linkId = parseCode(location.pathname.startsWith('/m/') ? location.pathname : '');
+  const linkId = parseCode(new URLSearchParams(location.search).get('m') || '');
   if (linkId) {
     $('#joiningId').textContent = linkId;
     show($('#joiningBanner'));
@@ -223,7 +223,7 @@
       locked = res.locked;
       startedAt = res.startedAt;
       inMeeting = true;
-      history.replaceState(null, '', '/m/' + id);
+      history.replaceState(null, '', basePath() + '?m=' + id);
       document.title = `Focus · ${id}`;
       enterMeetingUI();
       // The newcomer calls everyone already in the room.
@@ -252,7 +252,8 @@
     refreshAll();
   }
 
-  const inviteLink = () => `${location.origin}/m/${roomId}`;
+  const basePath = () => location.pathname.replace(/[^/]*$/, '');
+  const inviteLink = () => `${location.origin}${basePath()}?m=${roomId}`;
   function tickTimer() {
     const s = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
@@ -268,7 +269,6 @@
     const p = { info, pc, stream: new MediaStream(), pending: [], connected: false };
     peers.set(info.id, p);
 
-    pc.onicecandidate = (e) => { if (e.candidate) socket.emit('signal', { to: info.id, data: { candidate: e.candidate } }); };
     pc.ontrack = (e) => {
       if (!p.stream.getTracks().includes(e.track)) p.stream.addTrack(e.track);
       const v = p.tile && p.tile.querySelector('video');
@@ -293,9 +293,21 @@
     return p;
   }
 
+  // Wait until the browser has found its network routes, then send them all in one message.
+  function iceDone(pc) {
+    if (pc.iceGatheringState === 'complete') return Promise.resolve();
+    return new Promise((resolve) => {
+      const t = setTimeout(resolve, 2500);
+      pc.addEventListener('icegatheringstatechange', () => {
+        if (pc.iceGatheringState === 'complete') { clearTimeout(t); resolve(); }
+      });
+    });
+  }
+
   async function sendOffer(p, opts) {
     const offer = await p.pc.createOffer(opts);
     await p.pc.setLocalDescription(offer);
+    await iceDone(p.pc);
     socket.emit('signal', { to: p.info.id, data: { sdp: p.pc.localDescription } });
   }
   function restart(p) { sendOffer(p, { iceRestart: true }).catch(() => {}); }
@@ -313,6 +325,7 @@
           applyLocalTracks(pc);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
+          await iceDone(pc);
           socket.emit('signal', { to: from, data: { sdp: pc.localDescription } });
         }
       } else if (data.candidate) {
