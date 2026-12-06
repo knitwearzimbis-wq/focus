@@ -37,6 +37,12 @@
   let micTrack = null, camTrack = null, screenTrack = null;
   let roomId = null, hostId = null, locked = false, startedAt = 0;
   let view = 'gallery', pinnedId = null, activeSpeaker = null;
+  // Big-meeting mode: video goes through the Cloudflare SFU (when this site has one set up).
+  let sfuReady = null; // Promise<boolean>
+  let sfu = null;      // SfuClient while in a meeting
+  let page = 0;
+  const pageSize = () => (window.innerWidth < 700 ? 6 : (window.FOCUS_CONFIG.pageSize || 25));
+  const visibleIds = new Set();
   let unread = false, inMeeting = false, timerInt = null;
   const peers = new Map(); // id -> { info, pc, stream, tile, pending: [] }
   let audioCtx = null;
@@ -177,7 +183,10 @@
       t.sender.replaceTrack(track || null).catch(() => {});
     }
   }
-  function replaceOnAllPeers() { for (const p of peers.values()) applyLocalTracks(p.pc); }
+  function replaceOnAllPeers() {
+    if (sfu) return sfu.setLocal(micTrack, outgoingVideo(), !!screenTrack);
+    for (const p of peers.values()) applyLocalTracks(p.pc);
+  }
 
   async function toggleShare() {
     if (screenTrack) return stopShare();
@@ -207,11 +216,12 @@
   }
 
   // ================= JOIN =================
-  function join(id) {
+  async function join(id) {
     homeError('');
     me.name = $('#nameInput').value.trim();
     if (!socket.connected) socket.connect();
-    socket.emit('join', { room: id, name: me.name, audio: me.audio, video: me.video }, (res) => {
+    const big = await sfuReady;
+    socket.emit('join', { room: id, name: me.name, audio: me.audio, video: me.video, big }, async (res) => {
       if (res.error) {
         homeError(res.error);
         if (!$('#ended').classList.contains('hidden')) { $('#endedTitle').textContent = 'Could not join'; $('#endedMsg').textContent = res.error; }
@@ -226,10 +236,29 @@
       inMeeting = true;
       history.replaceState(null, '', basePath() + '?m=' + id);
       document.title = `${APP} · ${id}`;
+      if (res.big) {
+        // Large meeting: send my mic/camera once to the video server, then pull others.
+        sfu = new SfuClient({ onTrack: sfuTrack, onTrackGone: sfuTrackGone, onState: (st) => { if (st === 'failed') toast('Video connection lost. Please rejoin.', 6000); } });
+      }
       enterMeetingUI();
-      // The newcomer calls everyone already in the room.
-      for (const p of res.participants) createPeer(p, true);
-      layout();
+      if (sfu) {
+        const mine = sfu;
+        for (const p of res.participants) createPeer(p, false);
+        refreshAll();
+        try {
+          const sid = await mine.start(micTrack, outgoingVideo());
+          if (sfu !== mine) return;
+          socket.emit('state', { sfu: sid });
+          syncSfu();
+        } catch (e) {
+          console.warn(e);
+          toast('Could not connect video. Check your internet and rejoin.', 6000);
+        }
+      } else {
+        // Small meeting: the newcomer calls everyone already in the room.
+        for (const p of res.participants) createPeer(p, true);
+        layout();
+      }
     });
   }
 
@@ -266,6 +295,13 @@
   function createPeer(info, initiator) {
     const old = peers.get(info.id);
     if (old) { old.info = info; return old; }
+    if (sfu) {
+      const p = { info, pc: null, stream: new MediaStream(), audio: new MediaStream(), audioEl: new Audio(), pending: [], connected: true };
+      p.audioEl.autoplay = true;
+      peers.set(info.id, p);
+      makeTile(info.id);
+      return p;
+    }
     const pc = new RTCPeerConnection(ICE);
     const p = { info, pc, stream: new MediaStream(), pending: [], connected: false };
     peers.set(info.id, p);
@@ -313,6 +349,52 @@
   }
   function restart(p) { sendOffer(p, { iceRestart: true }).catch(() => {}); }
 
+  // ----- SFU (large meetings) -----
+  function sfuTrack(id, kind, track) {
+    const p = peers.get(id);
+    if (!p) return;
+    const target = kind === 'audio' ? p.audio : p.stream;
+    for (const t of target.getTracks()) target.removeTrack(t);
+    target.addTrack(track);
+    if (kind === 'audio') {
+      p.audioEl.srcObject = p.audio;
+      p.audioEl.play().catch(() => {});
+      watchAudio(id, p.audio);
+    } else {
+      const v = p.tile && p.tile.querySelector('video');
+      if (v) { v.srcObject = p.stream; v.play().catch(() => {}); }
+    }
+  }
+  function sfuTrackGone(id, kind) {
+    const p = peers.get(id);
+    if (!p) return;
+    const target = kind === 'audio' ? p.audio : p.stream;
+    for (const t of target.getTracks()) target.removeTrack(t);
+  }
+  // Pull everyone's audio, and video only for tiles that are on screen with camera/screen on.
+  let syncTimer = null;
+  function syncSfu() {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      if (!sfu || !sfu.sessionId) return;
+      const want = new Map();
+      for (const [id, p] of peers) {
+        const sid = p.info.sfu;
+        if (!sid) continue;
+        want.set(id + '|audio', { peer: id, kind: 'audio', sessionId: sid });
+        if ((p.info.video || p.info.screen) && visibleIds.has(id)) want.set(id + '|video', { peer: id, kind: 'video', sessionId: sid });
+      }
+      sfu.sync(want);
+    }, 300);
+  }
+  const tileObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const id = e.target.dataset.id;
+      if (e.isIntersecting) visibleIds.add(id); else visibleIds.delete(id);
+    }
+    if (sfu) syncSfu();
+  });
+
   socket.on('signal', async ({ from, data }) => {
     let p = peers.get(from);
     if (!p) p = createPeer({ id: from, name: 'Guest', audio: false, video: false }, false);
@@ -338,21 +420,26 @@
 
   socket.on('peer-joined', (info) => {
     createPeer(info, false);
-    toast(`${info.name} joined`);
+    if (peers.size < 30) toast(`${info.name} joined`);
     refreshAll();
+    if (sfu) syncSfu();
   });
 
   socket.on('peer-left', (id) => {
     const p = peers.get(id);
     if (!p) return;
-    p.pc.close();
-    p.tile && p.tile.remove();
+    if (p.pc) p.pc.close();
+    if (p.audioEl) p.audioEl.srcObject = null;
+    if (p.tile) { tileObserver.unobserve(p.tile); p.tile.remove(); }
+    tiles.delete(id);
+    visibleIds.delete(id);
     peers.delete(id);
     analysers.delete(id);
     if (pinnedId === id) pinnedId = null;
     if (activeSpeaker === id) activeSpeaker = null;
-    toast(`${p.info.name} left`);
+    if (peers.size < 30) toast(`${p.info.name} left`);
     refreshAll();
+    if (sfu) syncSfu();
   });
 
   socket.on('peer-state', (info) => {
@@ -363,6 +450,7 @@
     if (info.hand && !wasHand) toast(`✋ ${info.name} raised their hand`);
     if (info.screen && !wasScreen) { toast(`${info.name} is sharing their screen`); setView('speaker'); }
     refreshAll();
+    if (sfu) syncSfu();
   });
 
   socket.on('host-changed', (id) => {
@@ -391,7 +479,7 @@
     el.className = 'tile' + (id === me.id ? ' self' : '');
     el.dataset.id = id;
     el.innerHTML = `
-      <video autoplay playsinline ${id === me.id ? 'muted' : ''}></video>
+      <video autoplay playsinline ${id === me.id || sfu ? 'muted' : ''}></video>
       <div class="off"><div class="avatar"></div></div>
       <div class="hand">✋</div>
       <span class="status hidden">Connecting…</span>
@@ -404,6 +492,7 @@
     };
     el.ondblclick = () => { pinnedId = id; setView('speaker'); };
     tiles.set(id, el);
+    tileObserver.observe(el);
     const p = peers.get(id);
     if (p) { p.tile = el; if (p.stream.getTracks().length) el.querySelector('video').srcObject = p.stream; }
     $('#grid').append(el);
@@ -432,7 +521,7 @@
     const status = el.querySelector('.status');
     const connecting = p && !p.connected;
     show(status, !!connecting);
-    status.textContent = p && p.pc.connectionState === 'failed' ? 'Connection failed' : 'Connecting…';
+    status.textContent = p && p.pc && p.pc.connectionState === 'failed' ? 'Connection failed' : 'Connecting…';
     el.querySelector('.pin').style.display = connecting ? 'none' : '';
   }
 
@@ -458,6 +547,8 @@
     stage.className = 'stage ' + view;
     const grid = $('#grid'), main = $('#mainSlot');
     if (view === 'speaker') {
+      show($('#pager'), false);
+      for (const el of tiles.values()) { el.classList.remove('off-page'); el.style.order = ''; }
       const fid = focusId();
       for (const [id, el] of tiles) {
         if (id === fid) { if (el.parentNode !== main) main.append(el); }
@@ -468,7 +559,20 @@
       if (self && self.parentNode === grid) grid.prepend(self);
     } else {
       for (const el of tiles.values()) if (el.parentNode !== grid) grid.append(el);
-      const n = tiles.size;
+      // Pages: me first, then whoever is sharing or has a hand up, then everyone else.
+      const ids = [...tiles.keys()];
+      const rank = (id) => (id === me.id ? 0 : infoOf(id)?.screen ? 1 : infoOf(id)?.hand ? 2 : 3);
+      ids.sort((a, b) => rank(a) - rank(b));
+      const per = pageSize();
+      const pages = Math.max(1, Math.ceil(ids.length / per));
+      page = Math.min(page, pages - 1);
+      const onPage = new Set(ids.slice(page * per, page * per + per));
+      ids.forEach((id, i) => { const el = tiles.get(id); el.style.order = i; el.classList.toggle('off-page', !onPage.has(id)); });
+      show($('#pager'), pages > 1);
+      $('#pgInfo').textContent = `${page + 1} / ${pages}`;
+      $('#pgPrev').disabled = page === 0;
+      $('#pgNext').disabled = page >= pages - 1;
+      const n = onPage.size;
       const W = stage.clientWidth, H = stage.clientHeight, gap = 10;
       let best = { w: 0, cols: 1 };
       for (let cols = 1; cols <= n; cols++) {
@@ -486,6 +590,8 @@
     for (const el of tiles.values()) { const v = el.querySelector('video'); if (v.srcObject && v.paused) v.play().catch(() => {}); }
   }
   window.addEventListener('resize', () => inMeeting && layout());
+  $('#pgPrev').onclick = () => { page = Math.max(0, page - 1); layout(); };
+  $('#pgNext').onclick = () => { page += 1; layout(); };
   new ResizeObserver(() => inMeeting && view === 'gallery' && layout()).observe($('#stage'));
 
   // ================= ACTIVE SPEAKER =================
@@ -703,7 +809,11 @@
     if (!inMeeting && !roomId) return;
     inMeeting = false;
     stopShare();
-    for (const p of peers.values()) p.pc.close();
+    for (const p of peers.values()) { if (p.pc) p.pc.close(); if (p.audioEl) p.audioEl.srcObject = null; }
+    if (sfu) { sfu.stop(); sfu = null; }
+    for (const el of tiles.values()) tileObserver.unobserve(el);
+    visibleIds.clear();
+    page = 0;
     peers.clear();
     tiles.clear();
     analysers.clear();
@@ -724,6 +834,8 @@
 
   // ================= START =================
   document.title = `${APP} — video meetings`;
+  sfuReady = window.SfuClient ? SfuClient.available() : Promise.resolve(false);
+  sfuReady.then((big) => { if (big) $('.lede').textContent = $('.lede').textContent.replace('up to 12 people', 'up to 100 people'); });
   $$('.brand span').forEach((el) => (el.textContent = APP));
   $('#endedMsg').textContent = `Thanks for meeting with ${APP}.`;
   (async () => {

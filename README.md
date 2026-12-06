@@ -1,6 +1,6 @@
 # Focus — video meetings
 
-Focus is a browser video-meeting app. Start a meeting, share the link, and talk face to face with up to 12 people.
+Focus is a browser video-meeting app. Start a meeting, share the link, and talk face to face with up to 100 people (12 without the Cloudflare video server).
 
 ## What it does
 
@@ -18,13 +18,24 @@ Focus is a browser video-meeting app. Start a meeting, share the link, and talk 
 - If the host leaves, the next person automatically becomes host
 - Keyboard shortcuts: **Alt+A** mic, **Alt+V** camera, **Alt+S** share screen, **Alt+H** chat
 
-## Put it online for free (GitHub Pages, no card needed)
+## Put it online for free on Cloudflare (up to 100 people, clean link)
 
-Focus is a static website. People find each other through Supabase Realtime (set in `docs/config.js`), and video goes directly between browsers.
+On Cloudflare, Focus gets a clean link such as `https://focus-app.pages.dev` and uses the Cloudflare Realtime video server, so meetings can have up to 100 people. Cloudflare's free allowance is 1,000 GB of video a month.
+
+1. **Video server:** in the Cloudflare dashboard open **Realtime → Serverless SFU**, create an application, and copy its **App ID** and **App Token**.
+2. **Website:** open **Workers & Pages → Create → Pages → Connect to Git**, pick this repository, and use:
+   - Project name: `focus-app` (this becomes the link)
+   - Framework preset: *None*, Build command: *(empty)*, Build output directory: `docs`
+3. In the new Pages project open **Settings → Variables and Secrets** and add `SFU_APP_ID` (the App ID) and `SFU_APP_SECRET` (the App Token, type *Secret*). Then open **Deployments** and choose **Retry deployment**.
+
+The home page says "up to 100 people" when the video server is working. The secret stays in Cloudflare; `functions/api/sfu/` is a small proxy that browsers talk to.
+
+## Or on GitHub Pages (up to 12 people)
 
 1. On GitHub, open this repository, then **Settings → Pages**.
-2. Under **Build and deployment**, set **Source** to *Deploy from a branch*, **Branch** to `main`, folder `/docs`, and press **Save**.
-3. After 1–2 minutes the page shows your link, like `https://<your-username>.github.io/focus/`. Share meeting links from there.
+2. Set **Source** to *Deploy from a branch*, **Branch** to `main`, folder `/docs`, and press **Save**.
+
+Without the video server, video goes directly between browsers, which works for up to 12 people.
 
 ## Run it on your computer
 
@@ -34,11 +45,15 @@ Focus is a static website. People find each other through Supabase Realtime (set
 
 ## Good to know
 
-- Video goes directly between participants (peer-to-peer), which works best for small meetings (up to about 6–8 people with video on).
+- In large meetings each person receives everyone's audio, but only the video of people on their screen (Gallery shows 25 per page; use the arrows for more).
 - Some strict office or mobile networks block peer-to-peer connections. To fix that, add a TURN server (for example from Twilio, Metered, or your own coturn) to the `ICE` list at the top of `docs/app.js`.
 - Screen sharing works on desktop browsers. Phones can join, talk and chat, but most mobile browsers cannot share their screen.
 - Nothing is saved: meetings and chat disappear when everyone leaves. No database tables are used.
 - Host controls are enforced by each person's browser, which is fine for friends and family but not for meetings with strangers who might tamper with the page.
+
+## Rename the app
+
+Change `appName` in `docs/config.js`. Every place in the app uses it.
 
 ## Files
 
@@ -46,7 +61,9 @@ Focus is a static website. People find each other through Supabase Realtime (set
 - `docs/style.css` — the Focus look
 - `docs/app.js` — video, audio, screen share, chat, and all the buttons
 - `docs/realtime.js` — meeting rooms, people list and host controls over Supabase Realtime
-- `docs/config.js` — Supabase project address and public key
+- `docs/config.js` — app name, Supabase project address and public key
+- `docs/sfu.js` — large-meeting video through Cloudflare Realtime
+- `functions/api/sfu/[[path]].js` — Cloudflare Pages Function that keeps the video server secret safe
 - `docs/supabase.js` — Supabase client library (v2.99.3)
 - `docs/logo.svg` — the Focus logo
 - `server.js` — optional local web server

@@ -103,7 +103,7 @@
     }
 
     publicInfo(m) {
-      return { id: m.id, name: m.name, audio: !!m.audio, video: !!m.video, hand: !!m.hand, screen: !!m.screen };
+      return { id: m.id, name: m.name, audio: !!m.audio, video: !!m.video, hand: !!m.hand, screen: !!m.screen, sfu: typeof m.sfu === 'string' ? m.sfu.slice(0, 128) : null };
     }
 
     onMessage(p) {
@@ -134,6 +134,7 @@
         case 'state':
           if (!this.meta) return;
           for (const k of ['audio', 'video', 'hand', 'screen']) if (k in data) this.meta[k] = !!data[k];
+          if (typeof data.sfu === 'string') this.meta.sfu = data.sfu;
           return this.track();
         case 'chat': return this.send('chat', { text: clean(data, 1000), ts: Date.now() });
         case 'reaction': return this.send('reaction', { emoji: data });
@@ -187,11 +188,15 @@
           others.delete(this.id);
           const host = others.size ? this.pickHost(others) : null;
           if (host && host.locked) return fail('The host has locked this meeting. Nobody new can join right now.');
-          if (others.size >= (window.FOCUS_CONFIG.maxPeople || 12)) return fail('This meeting is full (12 people max).');
+          // The first person decides the meeting type; everyone after follows it.
+          const big = host ? !!host.big : !!data.big;
+          if (big && !data.big) return fail('This meeting needs the large-meeting video server, which is not available here. Open the meeting link exactly as it was sent to you.');
+          const max = big ? 100 : 12;
+          if (others.size >= max) return fail(`This meeting is full (${max} people max).`);
           const startedAt = others.size ? Math.min(...[...others.values()].map((m) => m.startedAt || Date.now())) : Date.now();
           this.meta = {
             id: this.id, name: clean(data.name, 40) || 'Guest', audio: !!data.audio, video: !!data.video,
-            hand: false, screen: false, joinedAt: Date.now(), startedAt, isHost: !host, hostSince: host ? 0 : Date.now(), locked: false,
+            hand: false, screen: false, big, sfu: null, joinedAt: Date.now(), startedAt, isHost: !host, hostSince: host ? 0 : Date.now(), locked: false,
           };
           await ch.track(this.meta);
           done = true;
@@ -201,7 +206,7 @@
           this.hostId = host ? host.id : this.id;
           this.locked = host ? !!host.locked : false;
           ack({
-            self: this.publicInfo(this.meta), hostId: this.hostId, locked: this.locked, startedAt,
+            self: this.publicInfo(this.meta), hostId: this.hostId, locked: this.locked, startedAt, big,
             participants: [...others.values()].map((m) => this.publicInfo(m)),
           });
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
