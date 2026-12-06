@@ -5,7 +5,7 @@
 (() => {
   'use strict';
 
-  const API = 'api/sfu/';
+  const API = (window.FOCUS_CONFIG && window.FOCUS_CONFIG.sfuApi) || 'api/sfu/';
   const BITRATE = { cam: 600000, screen: 1500000 };
 
   class SfuClient {
