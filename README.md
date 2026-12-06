@@ -18,24 +18,16 @@ Focus is a browser video-meeting app. Start a meeting, share the link, and talk 
 - If the host leaves, the next person automatically becomes host
 - Keyboard shortcuts: **Alt+A** mic, **Alt+V** camera, **Alt+S** share screen, **Alt+H** chat
 
-## Put it online for free on Cloudflare (up to 100 people, clean link)
+## Turn on 100-person meetings (works on GitHub Pages)
 
-On Cloudflare, Focus gets a clean link such as `https://focus-app.pages.dev` and uses the Cloudflare Realtime video server, so meetings can have up to 100 people. Cloudflare's free allowance is 1,000 GB of video a month.
+The app is on GitHub Pages (`docs/` folder). Large meetings use the free Cloudflare Realtime video server through a small Supabase Edge Function (`supabase/functions/sfu`, already deployed), which keeps the Cloudflare secret safe.
 
-1. **Video server:** in the Cloudflare dashboard open **Realtime → Serverless SFU**, create an application, and copy its **App ID** and **App Token**.
-2. **Website:** open **Workers & Pages → Create → Pages → Connect to Git**, pick this repository, and use:
-   - Project name: `focus-app` (this becomes the link)
-   - Framework preset: *None*, Build command: *(empty)*, Build output directory: `docs`
-3. In the new Pages project open **Settings → Variables and Secrets** and add `SFU_APP_ID` (the App ID) and `SFU_APP_SECRET` (the App Token, type *Secret*). Then open **Deployments** and choose **Retry deployment**.
+1. In the Cloudflare dashboard open **Realtime → Serverless SFU**, create an application, and copy its **App ID** and **App Token**.
+2. In Supabase open **Edge Functions → Secrets** for this project and add `SFU_APP_ID` (the App ID) and `SFU_APP_SECRET` (the App Token).
 
-The home page says "up to 100 people" when the video server is working. The secret stays in Cloudflare; `functions/api/sfu/` is a small proxy that browsers talk to.
+That's all. The home page then says "up to 100 people". Until then meetings work peer-to-peer for up to 12 people. Cloudflare's free allowance is 1,000 GB of video a month.
 
-## Or on GitHub Pages (up to 12 people)
-
-1. On GitHub, open this repository, then **Settings → Pages**.
-2. Set **Source** to *Deploy from a branch*, **Branch** to `main`, folder `/docs`, and press **Save**.
-
-Without the video server, video goes directly between browsers, which works for up to 12 people.
+(Optional: the same site also runs on Cloudflare Pages with build output `docs`; `functions/api/sfu` is an equivalent proxy there.)
 
 ## Run it on your computer
 
