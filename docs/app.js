@@ -31,6 +31,7 @@
   };
 
   // ---------- state ----------
+  const APP = (window.FOCUS_CONFIG && window.FOCUS_CONFIG.appName) || 'Focus';
   const socket = new FocusSocket();
   const me = { id: null, name: '', audio: true, video: true, hand: false, screen: false };
   let micTrack = null, camTrack = null, screenTrack = null;
@@ -224,7 +225,7 @@
       startedAt = res.startedAt;
       inMeeting = true;
       history.replaceState(null, '', basePath() + '?m=' + id);
-      document.title = `Focus · ${id}`;
+      document.title = `${APP} · ${id}`;
       enterMeetingUI();
       // The newcomer calls everyone already in the room.
       for (const p of res.participants) createPeer(p, true);
@@ -593,7 +594,7 @@
   // info card / copy link
   $('#infoBtn').onclick = (e) => { e.stopPropagation(); $('#infoCard').classList.toggle('hidden'); };
   async function copyInvite() {
-    const text = `Join my Focus meeting\nMeeting ID: ${roomId}\n${inviteLink()}`;
+    const text = `Join my ${APP} meeting\nMeeting ID: ${roomId}\n${inviteLink()}`;
     try { await navigator.clipboard.writeText(text); toast('Invite link copied'); }
     catch { prompt('Copy this invite link:', inviteLink()); }
   }
@@ -698,7 +699,7 @@
   });
 
   // ================= LEAVE =================
-  function leave(title = 'You left the meeting', msg = 'Thanks for meeting with Focus.', canRejoin = true) {
+  function leave(title = 'You left the meeting', msg = `Thanks for meeting with ${APP}.`, canRejoin = true) {
     if (!inMeeting && !roomId) return;
     inMeeting = false;
     stopShare();
@@ -716,16 +717,19 @@
     $('#endedTitle').textContent = title;
     $('#endedMsg').textContent = msg;
     show($('#rejoinBtn'), canRejoin);
-    document.title = 'Focus — video meetings';
+    document.title = `${APP} — video meetings`;
   }
   $('#rejoinBtn').onclick = () => join(roomId);
   window.addEventListener('beforeunload', () => { if (inMeeting) socket.disconnect(); });
 
   // ================= START =================
+  document.title = `${APP} — video meetings`;
+  $$('.brand span').forEach((el) => (el.textContent = APP));
+  $('#endedMsg').textContent = `Thanks for meeting with ${APP}.`;
   (async () => {
     renderPreview();
     if (!navigator.mediaDevices?.getUserMedia) {
-      $('#previewMsg').textContent = 'This browser cannot use a camera here. Open Focus over https or on localhost.';
+      $('#previewMsg').textContent = `This browser cannot use a camera here. Open ${APP} over https or on localhost.`;
       return;
     }
     await getMedia();
